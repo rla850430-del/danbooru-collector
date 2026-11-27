@@ -1,0 +1,10 @@
+# Downloaded images and runtime state
+danbooru_downloads/
+dist/
+watcher_data.json
+
+# Build artifacts
+build/
+*.spec
+__pycache__/
+*.py[cod]
