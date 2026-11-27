@@ -1,6 +1,7 @@
 # Downloaded images and runtime state
 danbooru_downloads/
-dist/
+dist/*
+!dist/DanbooruWatcher_Folder.exe
 watcher_data.json
 
 # Build artifacts

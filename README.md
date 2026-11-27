@@ -15,7 +15,7 @@ Danbooru 공개 게시물을 프리셋 태그로 검색하고, 조건에 맞는 
 
 `dist/DanbooruWatcher_Folder.exe`를 실행하면 기본 브라우저에서 화면이 열립니다. 프로그램을 종료할 때는 검은 실행 창에서 `Ctrl+C`를 누릅니다.
 
-실행 파일은 `dist/`에 별도로 빌드하며 Git에는 포함하지 않습니다. Python 없이 사용할 때는 이미 빌드된 EXE를 사용하면 됩니다.
+저장소의 `dist/DanbooruWatcher_Folder.exe`를 내려받으면 Python 설치 없이 실행할 수 있습니다.
 
 ## 소스에서 빌드
 
