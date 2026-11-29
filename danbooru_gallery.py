@@ -11,6 +11,7 @@ ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) el
 RESOURCE = Path(getattr(sys, "_MEIPASS", ROOT))
 API = "https://danbooru.donmai.us"
 DATA = ROOT / "watcher_data.json"
+PRESETS = ROOT / "watcher_presets.json"
 DEST = ROOT / "danbooru_downloads"
 HTML = RESOURCE / "danbooru_gallery.html"
 guard = Lock()
@@ -48,23 +49,48 @@ def persist():
     DATA.write_text(json.dumps({"cursor":state["cursor"],"saved":state["saved"],"save_root":state["save_root"],"backfill_page":state.get("backfill_page"),"backfill_done":state.get("backfill_done",False),"backfill_scanned":state.get("backfill_scanned",0),"backfill_key":state.get("backfill_key"),"watch_cursors":state.get("watch_cursors",{}),"backfills":state.get("backfills",{})}, ensure_ascii=False), encoding="utf-8")
 
 def choose_folder_dialog(initial=""):
-    powershell = Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-    initial_b64 = base64.b64encode(initial.encode("utf-8")).decode("ascii")
-    script = f"""
-Add-Type -AssemblyName System.Windows.Forms
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding
-$initial = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{initial_b64}'))
-$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-$dialog.Description = '이미지를 저장할 상위 폴더를 선택하세요'
-$dialog.ShowNewFolderButton = $true
-if ($initial -and (Test-Path -LiteralPath $initial)) {{ $dialog.SelectedPath = $initial }}
-if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ [Console]::WriteLine($dialog.SelectedPath) }}
-"""
-    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
-    result = subprocess.run([str(powershell), "-NoProfile", "-STA", "-EncodedCommand", encoded], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, creationflags=subprocess.CREATE_NO_WINDOW)
-    if result.returncode != 0:
-        raise RuntimeError(result.stderr.strip() or "폴더 선택 창을 열지 못했습니다.")
-    return result.stdout.strip().splitlines()[-1] if result.stdout.strip() else ""
+    import ctypes as c
+    from uuid import UUID
+
+    def guid(value):
+        return (c.c_byte * 16).from_buffer_copy(UUID(value).bytes_le)
+
+    def method(obj, slot, *types):
+        table = c.cast(obj, c.POINTER(c.POINTER(c.c_void_p))).contents
+        return c.WINFUNCTYPE(c.HRESULT, c.c_void_p, *types)(table[slot])
+
+    ole = c.WinDLL("ole32")
+    ole.CoInitializeEx.restype = c.HRESULT
+    ole.CoCreateInstance.restype = c.HRESULT
+    ole.CoInitializeEx(None, 2)
+    dialog, item, initial_item, path = (c.c_void_p() for _ in range(4))
+    try:
+        ole.CoCreateInstance(c.byref(guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")), None, 1,
+                             c.byref(guid("D57C7288-D4AD-4768-BE02-9D969532D960")), c.byref(dialog))
+        method(dialog, 9, c.c_uint)(dialog, 0x20 | 0x40 | 0x800)
+        method(dialog, 17, c.c_wchar_p)(dialog, "저장할 상위 폴더를 선택하세요")
+        if initial and Path(initial).is_dir():
+            shell = c.WinDLL("shell32")
+            shell.SHCreateItemFromParsingName.restype = c.HRESULT
+            shell.SHCreateItemFromParsingName(c.c_wchar_p(initial), None,
+                c.byref(guid("43826D1E-E718-42EE-BC55-A1E261C37BFE")), c.byref(initial_item))
+            method(dialog, 12, c.c_void_p)(dialog, initial_item)
+        try:
+            method(dialog, 3, c.c_void_p)(dialog, None)
+        except OSError as error:
+            if getattr(error, "winerror", 0) & 0xffffffff == 0x800704c7:
+                return ""
+            raise
+        method(dialog, 20, c.POINTER(c.c_void_p))(dialog, c.byref(item))
+        method(item, 5, c.c_uint, c.POINTER(c.c_void_p))(item, 0x80058000, c.byref(path))
+        return c.wstring_at(path)
+    finally:
+        if path:
+            ole.CoTaskMemFree(path)
+        for obj in (item, initial_item, dialog):
+            if obj:
+                method(obj, 2)(obj)
+        ole.CoUninitialize()
 
 def api_posts(tags, limit=100, page=None):
     params={"tags":tags,"limit":limit}
@@ -361,6 +387,13 @@ class Handler(BaseHTTPRequestHandler):
     def send_json(self,status,obj): self.send_data(status,json.dumps(obj,ensure_ascii=False).encode(),"application/json; charset=utf-8")
     def do_GET(self):
         u=urlparse(self.path)
+        if u.path=="/presets":
+            try:
+                return self.send_json(200,{"profiles":json.loads(PRESETS.read_text(encoding="utf-8"))})
+            except FileNotFoundError:
+                return self.send_json(200,{"profiles":None})
+            except (OSError,ValueError):
+                return self.send_json(500,{"error":"프리셋 파일을 읽을 수 없습니다."})
         if u.path=="/": return self.send_data(200,HTML.read_bytes(),"text/html; charset=utf-8")
         if u.path=="/state": return self.send_json(200,state)
         if u.path=="/files":
@@ -386,6 +419,23 @@ class Handler(BaseHTTPRequestHandler):
         global watch_thread
         try: body=json.loads(self.rfile.read(int(self.headers.get("Content-Length",0)) or 0))
         except ValueError: return self.send_json(400,{"error":"잘못된 요청입니다."})
+        if self.path=="/presets":
+            profiles=body.get("profiles") if isinstance(body,dict) else None
+            if not isinstance(profiles,list) or not profiles or not all(
+                isinstance(p,dict) and all(isinstance(p.get(k),str) for k in ("name","positive","negative"))
+                and isinstance(p.get("enabled"),bool) for p in profiles
+            ):
+                return self.send_json(400,{"error":"프리셋 형식을 확인해 주세요."})
+            try:
+                with guard:
+                    if not body.get("migrate") or not PRESETS.exists():
+                        temporary=PRESETS.with_suffix(".tmp")
+                        temporary.write_text(json.dumps(profiles,ensure_ascii=False,indent=2),encoding="utf-8")
+                        temporary.replace(PRESETS)
+                    saved=json.loads(PRESETS.read_text(encoding="utf-8"))
+                return self.send_json(200,{"profiles":saved})
+            except (OSError,ValueError):
+                return self.send_json(500,{"error":"프리셋 파일을 저장할 수 없습니다."})
         if self.path=="/start":
             tags=str(body.get("tags","")).strip()
             positives=[str(t).strip().lstrip("-") for t in body.get("positive_tags",[]) if str(t).strip()]
@@ -462,8 +512,16 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,*_): pass
 
 if __name__=="__main__":
-    load_data(); address=("127.0.0.1",8765)
-    server=ThreadingHTTPServer(address,Handler)
+    load_data()
+    for port in (8765, 8766, 8767, 0):
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+            break
+        except OSError as error:
+            if port == 0 or getattr(error, "winerror", None) not in (10013, 10048):
+                print(f"로컬 서버를 시작하지 못했습니다: {error}", file=sys.stderr)
+                raise SystemExit(1)
+    address = server.server_address
     Thread(target=server.serve_forever,daemon=True).start()
     webbrowser.open(f"http://{address[0]}:{address[1]}")
     print(f"Danbooru 새 이미지 감시 프로그램: http://{address[0]}:{address[1]}")

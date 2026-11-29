@@ -3,6 +3,8 @@ danbooru_downloads/
 dist/*
 !dist/DanbooruWatcher_Folder.exe
 watcher_data.json
+watcher_presets.json
+watcher_presets.tmp
 
 # Build artifacts
 build/
