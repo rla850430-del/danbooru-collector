@@ -13,9 +13,7 @@ Danbooru 공개 게시물을 프리셋 태그로 검색하고, 조건에 맞는 
 
 ## 실행
 
-`dist/DanbooruWatcher_Folder.exe`를 실행하면 기본 브라우저에서 화면이 열립니다. 프로그램을 종료할 때는 검은 실행 창에서 `Ctrl+C`를 누릅니다.
-
-[Windows EXE 바로 다운로드](https://github.com/rla850430-del/danbooru-collector/releases/latest/download/DanbooruWatcher_Folder.exe)에서 실행 파일을 받으면 Python 설치 없이 실행할 수 있습니다.
+최신 EXE를 내려받아 쓰기 권한이 있는 폴더에 두고 실행하세요. Python 설치 없이 기본 브라우저에서 화면이 열립니다. 프로그램을 종료할 때는 검은 실행 창에서 `Ctrl+C`를 누릅니다. [Windows EXE 바로 다운로드](https://github.com/rla850430-del/danbooru-collector/releases/latest/download/DanbooruWatcher_Folder.exe)
 
 ## 소스에서 빌드
 
@@ -23,10 +21,10 @@ Python 3가 설치된 Windows에서 `build_exe.bat`를 실행합니다. PyInstal
 
 ## 데이터 위치
 
-- 프리셋 설정: 사용 중인 브라우저의 로컬 저장소
+- 프리셋 설정: 실행 파일 옆의 `watcher_presets.json`. 같은 브라우저에서 기존 프리셋을 열면 파일로 옮깁니다.
 - 진행 상태: 실행 파일 옆의 `watcher_data.json`
 - 이미지: 화면에서 지정한 상위 폴더 아래 프리셋·등급별 폴더
 
-이미지와 진행 상태 파일은 개인 데이터이므로 Git에서 제외됩니다.
+이미지, 프리셋과 진행 상태 파일은 개인 데이터이므로 Git에서 제외됩니다.
 
 자세한 사용법은 [사용법.txt](사용법.txt)를 참고하세요.
