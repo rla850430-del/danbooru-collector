@@ -5,6 +5,7 @@ from urllib.error import HTTPError, URLError
 from pathlib import Path
 from threading import Thread, Event, Lock
 import json, re, time, sys, webbrowser, base64, subprocess, os
+import socket
 from datetime import date as Date, datetime, timedelta, timezone
 
 ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
@@ -511,11 +512,21 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(404,{"error":"찾을 수 없습니다."})
     def log_message(self,*_): pass
 
+class LocalHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = False
+    allow_reuse_port = False
+
+    def server_bind(self):
+        if sys.platform == "win32":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 if __name__=="__main__":
     load_data()
     for port in (8765, 8766, 8767, 0):
         try:
-            server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+            server = LocalHTTPServer(("127.0.0.1", port), Handler)
             break
         except OSError as error:
             if port == 0 or getattr(error, "winerror", None) not in (10013, 10048):
